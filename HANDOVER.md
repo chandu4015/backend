@@ -382,3 +382,33 @@ All protected routes extract `req.user.id` strictly from the verified JWT (never
   ]
 }
 ```
+
+---
+
+## 7. Direct App Deep Linking on `https://ntodaynews.com/news/:id`
+
+Shared WhatsApp/social links from the mobile app use `https://ntodaynews.com/news/<id>` (configured in the mobile app's `app.json` with `autoVerify: true`). To make Android open shared links **directly into the NToday News app** (just like Way2News links):
+
+1. **Host Digital Asset Links at `https://ntodaynews.com/.well-known/assetlinks.json`** (served as `Content-Type: application/json`):
+```json
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.ntodaynews.app",
+      "sha256_cert_fingerprints": [
+        "A6:E8:3D:A4:A7:AA:F6:81:C5:BB:B2:36:FE:F7:19:82:89:CD:AD:01:F3:05:FD:1C:5C:D5:CF:B6:4A:1F:D4:D5"
+      ]
+    }
+  }
+]
+```
+*(If deploying later to Google Play Store with Play App Signing, add Play Console's App Signing SHA-256 fingerprint to the `sha256_cert_fingerprints` array as well.)*
+
+2. **Add a web fallback route for `GET /news/:id` on `ntodaynews.com`** so anyone without the app (or clicking from desktop browser) does not hit a `404`:
+   - Look up `<id>` in your `news` table and redirect (`302`) to `https://ntodaynews.com/<slug>` (or render an "Open in NToday News App" banner linking to `intent://news/<id>#Intent;scheme=ntoday;package=com.ntodaynews.app;end` plus your APK / Play Store download link).
+   - Serving Open Graph meta tags (`og:title`, `og:description`, `og:image`) on `/news/:id` also gives rich thumbnail previews inside WhatsApp.
+
