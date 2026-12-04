@@ -387,7 +387,11 @@ All protected routes extract `req.user.id` strictly from the verified JWT (never
 
 ## 7. Direct App Deep Linking on `https://ntodaynews.com/news/:id`
 
-Shared WhatsApp/social links from the mobile app use `https://ntodaynews.com/news/<id>` (configured in the mobile app's `app.json` with `autoVerify: true`). To make Android open shared links **directly into the NToday News app** (just like Way2News links):
+Shared WhatsApp/social links from the mobile app use `https://ntodaynews.com/news/<id>` (configured in the mobile app's `app.json` with `autoVerify: true`). When tapped:
+- **If the app IS installed:** Android opens `com.ntodaynews.app` directly to `/news/<id>` (never opening a browser).
+- **If the app is NOT installed:** It must go straight to **Google Play Store** (`https://play.google.com/store/apps/details?id=com.ntodaynews.app`), **not** the web article.
+
+To enable this on `ntodaynews.com`, configure these 2 items on the website server:
 
 1. **Host Digital Asset Links at `https://ntodaynews.com/.well-known/assetlinks.json`** (served as `Content-Type: application/json`):
 ```json
@@ -406,9 +410,30 @@ Shared WhatsApp/social links from the mobile app use `https://ntodaynews.com/new
   }
 ]
 ```
-*(If deploying later to Google Play Store with Play App Signing, add Play Console's App Signing SHA-256 fingerprint to the `sha256_cert_fingerprints` array as well.)*
+*(If deploying later to Google Play Store with Play App Signing, also add Play Console's App Signing SHA-256 fingerprint to the `sha256_cert_fingerprints` array.)*
 
-2. **Add a web fallback route for `GET /news/:id` on `ntodaynews.com`** so anyone without the app (or clicking from desktop browser) does not hit a `404`:
-   - Look up `<id>` in your `news` table and redirect (`302`) to `https://ntodaynews.com/<slug>` (or render an "Open in NToday News App" banner linking to `intent://news/<id>#Intent;scheme=ntoday;package=com.ntodaynews.app;end` plus your APK / Play Store download link).
-   - Serving Open Graph meta tags (`og:title`, `og:description`, `og:image`) on `/news/:id` also gives rich thumbnail previews inside WhatsApp.
+2. **Redirect `GET /news/:id` on `ntodaynews.com` straight to App / Google Play Store** (no web application page):
+   - **Simple Nginx / Server HTTP 302 redirect** (since installed Android phones skip the browser completely via `assetlinks.json`, anyone hitting `/news/:id` in Chrome does not have the app installed and goes straight to Play Store):
+     ```nginx
+     location ~ ^/news/(.+)$ {
+       return 302 https://play.google.com/store/apps/details?id=com.ntodaynews.app;
+     }
+     ```
+   - **OR smart launcher HTML / Express handler** (rescues WhatsApp's built-in browser too: tries launching `com.ntodaynews.app` via `intent://` first, and immediately falls back to Google Play Store if not installed):
+     ```js
+     app.get('/news/:id', (req, res) => {
+       const id = encodeURIComponent(req.params.id || '');
+       const playStoreUrl = 'https://play.google.com/store/apps/details?id=com.ntodaynews.app';
+       const ua = String(req.headers['user-agent'] || '');
+
+       if (/Android/i.test(ua)) {
+         const intentUrl =
+           `intent://news/${id}#Intent;scheme=ntoday;package=com.ntodaynews.app;` +
+           `S.browser_fallback_url=${encodeURIComponent(playStoreUrl)};end`;
+         return res.redirect(302, intentUrl);
+       }
+
+       return res.redirect(302, playStoreUrl);
+     });
+     ```
 
